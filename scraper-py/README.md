@@ -9,6 +9,16 @@ adaptive layer via [Scrapling](https://github.com/D4Vinci/Scrapling).
 > the [repo-root README](../README.md) for the placeholder list. Copy this
 > folder into a new repo and fill them in.
 
+## Where this fits in the peViitor workflow
+
+This is **step 3 of 6** of the organization's workflow: pick a free company → reserve it → **build the scraper** → publish → get validated → hand over
+([full guide](https://github.com/peviitor-scrapers/peviitor-evidenta/blob/main/TUTORIAL.md)).
+
+- **Reserve the company first** on the [evidence page](https://peviitor-scrapers.github.io/peviitor-evidenta/) (**Rezerva** → `config/alocari.csv` in `peviitor-evidenta`), so nobody builds it twice. A reservation holds for 14 days.
+- **Keep the repo in the `peviitor-scrapers` organization** and put the reserved CIF in `config/company.json` (`"id"`). That is how the evidence page links the repo to the company, marks it `in_lucru`,
+  and later scores it under *Top utilizatori → Scrapere* (validated = active company in Solr, jobs in Solr, ≥ 90% of jobs follow the standard, green CI, score ≥ 80).
+- **Changing hands?** Edit `responsabil` in the same row of `alocari.csv`.
+
 ## Quick start
 
 ```bash
