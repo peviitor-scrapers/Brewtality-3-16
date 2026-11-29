@@ -143,6 +143,22 @@ fixtures); the live tests self-skip until the company details resolve.
 5. `.github/workflows/` in the variant folder is what the derived repo runs at
    its own root.
 
+## Claiming a company and tracking your scraper
+
+Every scraper in the organization is tracked on a public page:
+**https://peviitor-scrapers.github.io/peviitor-evidenta/**
+([how to use it](https://github.com/peviitor-scrapers/peviitor-evidenta/blob/main/TUTORIAL.md) ·
+[code and data](https://github.com/peviitor-scrapers/peviitor-evidenta)).
+
+- **Before you start** — pick a company from *König → de scrapat* (tick **doar libere**) and press **Rezerva**.
+  It adds a line to [`config/alocari.csv`](https://github.com/peviitor-scrapers/peviitor-evidenta/blob/main/config/alocari.csv)
+  so nobody else builds the same scraper. A reservation holds for 14 days; once your repo exists in the organization the
+  company shows as `in_lucru` automatically, and if no repo appears in time it becomes free again.
+- **After you ship** — the scraper shows up under *Top utilizatori → Scrapere* with a score and a list of problems.
+  It counts as **validated** when the company is active in Solr, has jobs in Solr, at least 90% of the jobs follow the
+  standard, CI is green and the score is 80 or more.
+- **Handing a company over** — change `responsabil` in the same row of `alocari.csv` and say so in `nota`.
+
 ## Running the template's own tests
 
 ```bash
