@@ -150,11 +150,11 @@ This repo is **step 3 of 6** in the organization's workflow. The steps, the evid
 | # | Step | Where | What you do |
 |---|---|---|---|
 | 1 | **Pick** a company | [evidence page](https://peviitor-scrapers.github.io/peviitor-evidenta/) → *König* → *de scrapat* → tick **doar libere** | find a company with no scraper and no reservation |
-| 2 | **Reserve** it | **Rezerva** button → [`config/alocari.csv`](https://github.com/peviitor-scrapers/peviitor-evidenta/blob/main/config/alocari.csv) | the reservation holds for 14 days |
+| 2 | **Reserve** it | **Rezerva** button on the evidence page (opens a form; an Action adds the line to `config/alocari.csv`) | org members only; the reservation holds for 14 days |
 | 3 | **Build** the scraper | **this template** (`node setup.js` or `python setup.py`) | new repo **in the `peviitor-scrapers` organization**; the `id` in `company.json` must be the reserved CIF |
 | 4 | **Publish** | the repo's daily workflow | jobs reach Solr, CI is green |
 | 5 | **Get validated** | evidence page → *Top utilizatori* → *Scrapere* | active company in Solr, jobs in Solr, ≥ 90% of jobs follow the standard, green CI, score ≥ 80 |
-| 6 | **Hand over** or maintain | same row in `alocari.csv` | change `responsabil`, or set `predat` if you stop |
+| 6 | **Hand over** or maintain | evidence page → **Preda / renunta** (same form) | pass the company on, or give it up |
 
 **The CIF is what ties it together.** The reservation is made on the CIF, and the evidence page finds your repo by reading the `id` in its `company.json`
 (`scraper/config/company.json` for JS, `config/company.json` for Python). When it finds it, the reservation becomes `in_lucru`; once jobs show up in Solr the scraper is scored in the ranking.
