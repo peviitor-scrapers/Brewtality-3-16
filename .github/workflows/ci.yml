@@ -122,3 +122,18 @@ jobs:
             exit 1
           fi
           echo "OK: independent repo on branch 'main'"
+
+  # setup.js and setup.py both warn when the company is not reserved on the
+  # evidence page. The check is skipped in CI (derive-smoke stays offline), so
+  # this job proves the two implementations judge a reservation identically.
+  reservation-logic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python tools/test_reservation_parity.py

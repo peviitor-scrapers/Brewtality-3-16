@@ -17,7 +17,11 @@ setuptools build script.)
 
 from __future__ import annotations
 
+import csv
+import datetime
+import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -232,6 +236,81 @@ def detect_job_selector(career_url: str) -> str:
     return ""
 
 
+# ---------------------------------------------------------------------------
+# peViitor workflow: is this company reserved on the evidence page?
+# Informational and never blocking: no extra prompt (the CI smoke test pipes
+# its answers positionally), skipped when CI is set, silent on any network
+# problem. Mirrors evaluateReservation()/reportReservation() in setup.js --
+# tools/test_reservation_parity.py (CI job reservation-logic) keeps them equal.
+# ---------------------------------------------------------------------------
+
+EVIDENCE_PAGE = "https://peviitor-scrapers.github.io/peviitor-evidenta/"
+EVIDENCE_RAW = "https://raw.githubusercontent.com/peviitor-scrapers/peviitor-evidenta/main/config/"
+FLEET_ORG = "peviitor-scrapers"
+
+
+def _fetch_evidence_text(url: str, timeout: float = 5.0):
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "brewtality-setup"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read().decode("utf-8")
+    except Exception:
+        return None
+
+
+def evaluate_reservation(csv_text, cif, today=None, days=14):
+    """state: "free" (no active reservation) | "reserved" | "expired"."""
+    norm = lambda s: re.sub(r"^0+", "", str(s or "").strip())
+    free = {"state": "free", "by": "", "until": ""}
+    today = today or datetime.datetime.now(datetime.timezone.utc).date()
+    rows = list(csv.reader(io.StringIO(str(csv_text).lstrip("﻿"))))
+    if not rows:
+        return free
+    head = [h.strip().lower() for h in rows[0]]
+
+    def get(r, name):
+        return r[head.index(name)].strip() if name in head and head.index(name) < len(r) else ""
+
+    for r in rows[1:]:
+        if norm(get(r, "cif")) != norm(cif):
+            continue
+        status = get(r, "status").lower() or "rezervat"
+        by = get(r, "responsabil")
+        if status not in ("rezervat", "in_lucru") or not by:
+            return free
+        try:
+            until = (datetime.date.fromisoformat(get(r, "data")) + datetime.timedelta(days=days)).isoformat()
+        except ValueError:
+            return {"state": "reserved", "by": by, "until": ""}
+        return {"state": "reserved" if today.isoformat() <= until else "expired", "by": by, "until": until}
+    return free
+
+
+def report_reservation(cif: str) -> None:
+    if os.environ.get("CI") or os.environ.get("PEVIITOR_SKIP_RESERVATION_CHECK"):
+        return
+    text = _fetch_evidence_text(EVIDENCE_RAW + "alocari.csv")
+    if text is None:
+        print("\n  (Could not check the company's reservation - offline? Skipping.)")
+        return
+    days = 14
+    try:
+        days = int(json.loads(_fetch_evidence_text(EVIDENCE_RAW + "pontaj.json") or "{}").get("rezervare_zile") or 14)
+    except (ValueError, TypeError):
+        pass
+    r = evaluate_reservation(text, cif, days=days)
+    print()
+    if r["state"] == "reserved":
+        print(f"  i CIF {cif} is reserved by {r['by']}" + (f" (until {r['until']})." if r["until"] else "."))
+        print("    If that is not you, agree with them before you build it - then continue.")
+    elif r["state"] == "expired":
+        print(f"  ! The reservation of CIF {cif} by {r['by']} expired on {r['until']}, so the company is free again.")
+        print(f"    Reserve it for yourself first (Rezerva button): {EVIDENCE_PAGE}")
+    else:
+        print(f"  ! CIF {cif} is not reserved yet. Reserve it on the evidence page first (Rezerva button),")
+        print(f"    so nobody builds the same scraper twice: {EVIDENCE_PAGE}")
+
+
 def main() -> None:
     print("\nBrewtality-3-16 - derive a scraper\n=================================\n")
 
@@ -301,6 +380,8 @@ def main() -> None:
         "GITHUB_REPO": repo,
     }
 
+    report_reservation(cif)
+
     print("\n  Summary\n  -------")
     print(f"  language : {'JavaScript (scraper-js)' if lang == 'js' else 'Python (scraper-py)'}")
     for k, v in mapping.items():
@@ -342,6 +423,13 @@ def main() -> None:
     print(f"\n  OK - scraper generated for {company} in {lang_name}.")
     print(f"    package/module name: {pkg_name}")
     print(f"    intended repo:       github.com/{owner}/{repo}\n")
+    cfg_company = "scraper/config/company.json" if lang == "js" else "config/company.json"
+    print("  Workflow: this was step 3 of 6 (pick -> reserve -> BUILD -> publish -> validate -> hand over).")
+    print(f'    The evidence page finds this repo through "id" (CIF {cif}) in {cfg_company} -- keep that CIF,')
+    print(f"    and keep the repo in the {FLEET_ORG} organization.   Evidence page: {EVIDENCE_PAGE}")
+    if owner.lower() != FLEET_ORG:
+        print(f'  ! Owner is "{owner}", not {FLEET_ORG}: the evidence page only sees repos in that organization.')
+    print()
     print("  Ready for the first commit:")
     print(f'    git add -A && git commit -m "Initial scraper for {company}"')
     print(f"    gh repo create {owner}/{repo} --public --source=. --push\n")

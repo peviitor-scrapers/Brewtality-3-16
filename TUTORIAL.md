@@ -14,6 +14,16 @@ just want the condensed version, see
 - [`gh`](https://cli.github.com/) (optional — only needed for the
   create-and-push step at the end)
 
+## Step 0 — pick and reserve the company
+
+Before you clone anything, open the
+[evidence page](https://peviitor-scrapers.github.io/peviitor-evidenta/), pick a company
+under *König → de scrapat* (tick **doar libere**) and press **Rezerva** — that adds a line to
+`config/alocari.csv` so nobody else builds the same scraper (the reservation holds for 14 days).
+`setup.js` / `setup.py` check the reservation for you once you have typed the CIF and warn you if
+there is none; they never block. Full guide:
+[peviitor-evidenta/TUTORIAL.md](https://github.com/peviitor-scrapers/peviitor-evidenta/blob/main/TUTORIAL.md).
+
 ## Step 1 — clone the template
 
 ```bash
@@ -248,6 +258,10 @@ gh repo edit acme-dev/acme-widgets-nodejs-scraper \
   company before you start, deriving, creating the repo and pushing,
   diagnosing a red CI run, and verifying the self-healing fallbacks actually
   work.
+- Keep the repo **in the `peviitor-scrapers` organization** and keep the reserved CIF as `id` in
+  `company.json`: that is how the evidence page links the repo to the company and later scores it
+  under *Top utilizatori → Scrapere* (validated = active company in Solr, jobs in Solr, ≥ 90% of jobs
+  follow the standard, green CI, score ≥ 80).
 - For how the self-healing cascade and the canary work in detail:
   [`scraper-js/ai/AGENTS.md`](scraper-js/ai/AGENTS.md) ·
   [`scraper-py/ai/SELF-HEALING.md`](scraper-py/ai/SELF-HEALING.md).

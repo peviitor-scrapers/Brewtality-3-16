@@ -43,6 +43,11 @@ must be made to the other. `ci.yml`'s `derive-smoke` job runs each on a
 throwaway checkout and then the derived scraper's own tests, so a broken script
 or a broken result fails CI.
 
+Both scripts also run a non-blocking reservation check against the evidence page
+(`evaluateReservation` / `evaluate_reservation`; skipped when `CI` is set, no extra
+prompt). `tools/test_reservation_parity.py` (CI job `reservation-logic`) keeps the two
+implementations identical — change both and that test together.
+
 ## Note
 
 `scraper-js/` and `scraper-py/` carry their own `.github/workflows/` — those are

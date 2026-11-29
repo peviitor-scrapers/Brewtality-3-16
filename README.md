@@ -158,7 +158,7 @@ This repo is **step 3 of 6** in the organization's workflow. The steps, the evid
 
 **The CIF is what ties it together.** The reservation is made on the CIF, and the evidence page finds your repo by reading the `id` in its `company.json`
 (`scraper/config/company.json` for JS, `config/company.json` for Python). When it finds it, the reservation becomes `in_lucru`; once jobs show up in Solr the scraper is scored in the ranking.
-A repo outside the organization, or without that `id`, is invisible to the page (or listed as `REPO_FARA_CIF_REZOLVAT`), and an unmatched reservation expires after 14 days.
+`setup.js` / `setup.py` check the reservation for you (a warning, never a block). A repo outside the organization, or without that `id`, is invisible to the page (or listed as `REPO_FARA_CIF_REZOLVAT`), and an unmatched reservation expires after 14 days.
 
 Full guide: [TUTORIAL.md](https://github.com/peviitor-scrapers/peviitor-evidenta/blob/main/TUTORIAL.md) · code and data: [peviitor-evidenta](https://github.com/peviitor-scrapers/peviitor-evidenta).
 

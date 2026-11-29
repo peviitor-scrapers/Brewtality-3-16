@@ -43,6 +43,15 @@ produc exact același rezultat: joburi trimise către `api.peviitor.ro`.
 
 ## 3. Cum creezi un scraper nou (pas cu pas)
 
+**Pasul 0 — alege și rezervă firma.** Înainte de orice clonare, intră pe
+[pagina de evidență](https://peviitor-scrapers.github.io/peviitor-evidenta/),
+alege o firmă din *König → de scrapat* (bifează „doar libere") și apasă
+**Rezervă**: se adaugă o linie în `config/alocari.csv`, ca să nu facă doi oameni
+același scraper. Rezervarea ține 14 zile. Ghidul complet al paginii:
+[TUTORIAL.md](https://github.com/peviitor-scrapers/peviitor-evidenta/blob/main/TUTORIAL.md).
+`setup.js` / `setup.py` verifică singure, la final de întrebări, dacă CIF-ul e
+rezervat și te avertizează dacă nu (nu te blochează).
+
 ```bash
 # 1. Clonezi template-ul într-un folder nou, cu numele companiei
 git clone https://github.com/peviitor-scrapers/Brewtality-3-16.git nume-companie-scraper
@@ -216,6 +225,14 @@ Repo-ul are `COMMIT_CHECKLIST.md` și `DEFINITION_OF_DONE.md` — citește-le
   fleet, cu versiunea de template și eventuale note speciale per companie
 
 ## 10. Când termini un scraper
+
+Verifică pe [pagina de evidență](https://peviitor-scrapers.github.io/peviitor-evidenta/)
+că repo-ul tău apare la *Top utilizatori → Scrapere* și că ajunge **validat**
+(firmă activă în Solr, joburi în Solr, ≥ 90% joburi conforme cu standardul, CI
+verde, scor ≥ 80). Legătura dintre repo și firmă o face `id` (CIF-ul) din
+`company.json`, deci repo-ul trebuie să fie în organizația `peviitor-scrapers` și
+să aibă exact CIF-ul rezervat. Dacă renunți sau predai firma, schimbi
+`responsabil` în același rând din `config/alocari.csv`.
 
 Când un scraper e gata (derivat, testat, verde, push-uit) — dai un mesaj pe
 serverul de Discord cu **"HellYeah"** 🍺, ca să știe toată echipa că mai avem

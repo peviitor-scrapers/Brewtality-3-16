@@ -35,7 +35,10 @@ const SELECTOR_KEYWORD_RX = /job|position|career|vacan|post|listing|ofert|anunt/
 let ask;
 let closeInput = () => {};
 
-if (process.stdin.isTTY) {
+if (require.main !== module) {
+  // imported by tools/test_reservation_parity.py: no prompts, no stdin read
+  ask = () => Promise.resolve("");
+} else if (process.stdin.isTTY) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   ask = (q) => new Promise((res) => rl.question(q, (a) => res(a.trim())));
   closeInput = () => rl.close();
@@ -295,6 +298,119 @@ async function detectJobSelector(careerUrl) {
 // main
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// peViitor workflow: is this company reserved on the evidence page?
+// Informational and never blocking: no extra prompt (the CI smoke test pipes
+// its answers positionally), skipped when CI is set, silent on any network
+// problem. Mirrors evaluate_reservation()/report_reservation() in setup.py --
+// tools/test_reservation_parity.py (CI job reservation-logic) keeps them equal.
+// ---------------------------------------------------------------------------
+
+const EVIDENCE_PAGE = "https://peviitor-scrapers.github.io/peviitor-evidenta/";
+const EVIDENCE_RAW = "https://raw.githubusercontent.com/peviitor-scrapers/peviitor-evidenta/main/config/";
+const FLEET_ORG = "peviitor-scrapers";
+
+function fetchEvidenceText(url, timeoutMs = 5000) {
+  return new Promise((resolve) => {
+    const req = https.get(url, { headers: { "User-Agent": "brewtality-setup" } }, (res) => {
+      if (res.statusCode !== 200) {
+        res.resume();
+        return resolve(null);
+      }
+      let data = "";
+      res.setEncoding("utf8");
+      res.on("data", (c) => (data += c));
+      res.on("end", () => resolve(data));
+    });
+    req.setTimeout(timeoutMs, () => {
+      req.destroy();
+      resolve(null);
+    });
+    req.on("error", () => resolve(null));
+  });
+}
+
+function parseCsvRows(text) {
+  const rows = [];
+  let row = [];
+  let field = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else quoted = false;
+      } else field += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") {
+      row.push(field);
+      field = "";
+    } else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(field);
+      field = "";
+      if (row.length > 1 || row[0] !== "") rows.push(row);
+      row = [];
+    } else field += c;
+  }
+  if (field !== "" || row.length) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows;
+}
+
+// state: "free" (no active reservation) | "reserved" | "expired"
+function evaluateReservation(csvText, cif, today = new Date(), days = 14) {
+  const norm = (s) => String(s || "").trim().replace(/^0+/, "");
+  const free = { state: "free", by: "", until: "" };
+  const rows = parseCsvRows(String(csvText).replace(/^﻿/, ""));
+  if (!rows.length) return free;
+  const head = rows.shift().map((h) => h.trim().toLowerCase());
+  const get = (r, n) => (head.indexOf(n) >= 0 ? (r[head.indexOf(n)] || "").trim() : "");
+  for (const r of rows) {
+    if (norm(get(r, "cif")) !== norm(cif)) continue;
+    const status = get(r, "status").toLowerCase() || "rezervat";
+    const by = get(r, "responsabil");
+    if (!["rezervat", "in_lucru"].includes(status) || !by) return free;
+    const d = new Date(get(r, "data") + "T00:00:00Z");
+    if (isNaN(d.getTime())) return { state: "reserved", by, until: "" };
+    const until = new Date(d.getTime() + days * 86400000).toISOString().slice(0, 10);
+    const todayIso = today.toISOString().slice(0, 10);
+    return { state: todayIso <= until ? "reserved" : "expired", by, until };
+  }
+  return free;
+}
+
+async function reportReservation(cif) {
+  if (process.env.CI || process.env.PEVIITOR_SKIP_RESERVATION_CHECK) return;
+  const csv = await fetchEvidenceText(EVIDENCE_RAW + "alocari.csv");
+  if (csv === null) {
+    console.log("\n  (Could not check the company's reservation - offline? Skipping.)");
+    return;
+  }
+  let days = 14;
+  try {
+    const cfg = JSON.parse((await fetchEvidenceText(EVIDENCE_RAW + "pontaj.json")) || "{}");
+    if (cfg.rezervare_zile) days = Number(cfg.rezervare_zile) || 14;
+  } catch (_) {}
+  const r = evaluateReservation(csv, cif, new Date(), days);
+  console.log();
+  if (r.state === "reserved") {
+    console.log(`  i CIF ${cif} is reserved by ${r.by}${r.until ? ` (until ${r.until})` : ""}.`);
+    console.log("    If that is not you, agree with them before you build it - then continue.");
+  } else if (r.state === "expired") {
+    console.log(`  ! The reservation of CIF ${cif} by ${r.by} expired on ${r.until}, so the company is free again.`);
+    console.log(`    Reserve it for yourself first (Rezerva button): ${EVIDENCE_PAGE}`);
+  } else {
+    console.log(`  ! CIF ${cif} is not reserved yet. Reserve it on the evidence page first (Rezerva button),`);
+    console.log(`    so nobody builds the same scraper twice: ${EVIDENCE_PAGE}`);
+  }
+}
+
 async function main() {
   console.log("\nBrewtality-3-16 - derive a scraper\n=================================\n");
 
@@ -368,6 +484,8 @@ async function main() {
     GITHUB_REPO: repo,
   };
 
+  await reportReservation(cif);
+
   console.log("\n  Summary\n  -------");
   console.log(`  language : ${lang === "js" ? "JavaScript (scraper-js)" : "Python (scraper-py)"}`);
   for (const [k, v] of Object.entries(map)) console.log(`  ${k.padEnd(20)} ${v || "(blank -> fallbacks)"}`);
@@ -415,6 +533,13 @@ async function main() {
   console.log(`\n  OK - Scraper generated for ${company} in ${lang === "js" ? "JavaScript" : "Python"}.`);
   console.log(`    package/module name: ${pkgName}`);
   console.log(`    intended repo:       github.com/${owner}/${repo}\n`);
+  console.log("  Workflow: this was step 3 of 6 (pick -> reserve -> BUILD -> publish -> validate -> hand over).");
+  console.log(`    The evidence page finds this repo through "id" (CIF ${cif}) in ${lang === "js" ? "scraper/config/company.json" : "config/company.json"} -- keep that CIF,`);
+  console.log(`    and keep the repo in the ${FLEET_ORG} organization.   Evidence page: ${EVIDENCE_PAGE}`);
+  if (owner.toLowerCase() !== FLEET_ORG) {
+    console.log(`  ! Owner is "${owner}", not ${FLEET_ORG}: the evidence page only sees repos in that organization.`);
+  }
+  console.log();
   console.log("  Ready for the first commit:");
   console.log("    git add -A && git commit -m \"Initial scraper for " + company + "\"");
   console.log(`    gh repo create ${owner}/${repo} --public --source=. --push\n`);
@@ -438,7 +563,11 @@ async function main() {
   console.log("  doc, not a per-scraper one; read it at github.com/peviitor-scrapers/Brewtality-3-16).\n");
 }
 
-main().catch((err) => {
-  console.error("\n  x", err.message);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((err) => {
+    console.error("\n  x", err.message);
+    process.exit(1);
+  });
+}
+
+module.exports = { evaluateReservation };
