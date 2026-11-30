@@ -21,6 +21,21 @@ def test_query_solr(requests_mock):
     assert result == {"numFound": 2, "docs": [{"url": "a"}, {"url": "b"}]}
 
 
+def test_query_solr_company_without_jobs_is_empty_not_an_error(requests_mock):
+    requests_mock.get(
+        f"{api.API_BASE}/scraper/jobs/?cif=12345678&rows=500",
+        status_code=404,
+        json={"error": "No jobs for CIF 12345678", "code": 404},
+    )
+    assert api.query_solr("12345678") == {"numFound": 0, "docs": []}
+
+
+def test_query_solr_other_404_still_fails(requests_mock):
+    requests_mock.get(f"{api.API_BASE}/scraper/jobs/?cif=12345678&rows=500", status_code=404, text="Not Found")
+    with pytest.raises(RuntimeError, match="API jobs query error: 404"):
+        api.query_solr("12345678")
+
+
 def test_upsert_jobs_pads_cif_in_payload(requests_mock):
     m = requests_mock.post(f"{api.API_BASE}/scraper/jobs/upload/", json={"count": 1})
     api.upsert_jobs([{"cif": "123", "title": "X"}])

@@ -188,6 +188,10 @@ export async function querySOLR(cif) {
 
   if (!res.ok) {
     const text = await res.text();
+    // the API answers 404 {"error": "No jobs for CIF ..."} for a company that has no jobs yet
+    if (res.status === 404 && /no jobs/i.test(text)) {
+      return { numFound: 0, docs: [] };
+    }
     throw new Error(`API jobs query error: ${res.status} - ${text}`);
   }
 

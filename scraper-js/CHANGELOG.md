@@ -6,6 +6,13 @@ starts its own changelog from its first release.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-01
+
+### Fixed
+- `querySOLR` treats the API's `404 {"error": "No jobs for CIF ..."}` (its answer for a company that has no jobs yet) as an
+  empty result instead of failing the run. Before, a scraper whose company had no jobs in the database failed on every run
+  and so could never publish its first jobs. Derived repos: copy the added check in `scraper/api.js` (`querySOLR`).
+
 ## [1.3.0] - 2026-09-23
 
 ### Added

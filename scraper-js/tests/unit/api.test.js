@@ -76,6 +76,15 @@ describe('scraper/api.js', () => {
       expect(mockFetch).toHaveBeenCalledTimes(2);
     });
 
+    it('should treat the API "No jobs for CIF" 404 as an empty result', async () => {
+      mockFetch.mockResolvedValue(makeErrorResponse(404, '{"error":"No jobs for CIF 39176747","code":404}'));
+
+      const result = await solr.querySOLR('39176747');
+
+      expect(result).toEqual({ numFound: 0, docs: [] });
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
     it('should not retry a 4xx response', async () => {
       mockFetch.mockResolvedValue(makeErrorResponse(404, 'Not Found'));
 

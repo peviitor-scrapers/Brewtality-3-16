@@ -25,6 +25,9 @@ def query_solr(cif: str | int) -> dict:
     """Return ``{"numFound": int, "docs": [...]}`` for a company CIF."""
     url = f"{API_BASE}/scraper/jobs/?cif={pad_cif(cif)}&rows=500"
     resp = fetch.get(url, label="jobs query")
+    if resp.status_code == 404 and "no jobs" in resp.text.lower():
+        # the API answers 404 {"error": "No jobs for CIF ..."} for a company that has no jobs yet
+        return {"numFound": 0, "docs": []}
     if not resp.ok:
         raise RuntimeError(f"API jobs query error: {resp.status_code} - {resp.text}")
     data = resp.json()

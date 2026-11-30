@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1] - 2026-12-01
+
+### Fixed
+- `query_solr` treats the API's `404 {"error": "No jobs for CIF ..."}` (its answer for a company that has no jobs yet) as an
+  empty result instead of failing the run. Before, a scraper whose company had no jobs in the database failed on every run
+  and so could never publish its first jobs. Derived repos: copy the 3 added lines in `scraper/api.py` (`query_solr`).
+
 ## [0.4.0] - 2026-09-23
 
 ### Added
