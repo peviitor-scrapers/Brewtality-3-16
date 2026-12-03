@@ -22,6 +22,10 @@ on:
         description: 'Run without writing to the API'
         type: boolean
         default: false
+      block_on_test_failure:
+        description: 'A failing test step fails the run (and opens the auto-heal issue) instead of being ignored. Set false only to keep scraping while an external test dependency (demoanaf.ro) is down'
+        type: boolean
+        default: true
 
 jobs:
   scrape:
@@ -40,15 +44,15 @@ jobs:
             python -m playwright install --with-deps chromium
           fi
       - name: Pre-scrape tests
-        # Non-blocking, defense in depth: tests/test_anaf.py already mocks
-        # demoanaf.ro/cuifirma.ro with requests_mock, and
-        # tests/integration/test_company_real.py self-skips when neither
-        # provider is reachable -- but a live external test dependency must
-        # never be able to stop "Run scraper" below, whatever the reason it
-        # fails. That exact failure mode (no continue-on-error anywhere, one
-        # flaky test step blocking scraping for days) took down a
-        # fleet-adjacent scraper on 2026-09-24.
-        continue-on-error: true
+        # A failing test fails the run (the `autoheal` job below then opens / updates the
+        # auto-heal issue) and "Run scraper" does not run on broken code. tests/test_anaf.py
+        # already mocks demoanaf.ro/cuifirma.ro with requests_mock and
+        # tests/integration/test_company_real.py self-skips when neither provider is
+        # reachable, so a provider outage alone should not fail it.
+        # Escape hatch (2026-09-24 incident: a live external test dependency blocked
+        # scraping for days): a caller can pass `block_on_test_failure: false` to ignore test
+        # failures while such a dependency is down.
+        continue-on-error: ${{ !inputs.block_on_test_failure }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pip install -e ".[dev]" && pytest -q

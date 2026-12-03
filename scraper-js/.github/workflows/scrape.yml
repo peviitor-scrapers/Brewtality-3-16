@@ -97,14 +97,13 @@ jobs:
           fi
 
       - name: Pre-scrape — Unit Tests
-        # Non-blocking: tests/unit/demoanaf.test.js makes live, unmocked calls
-        # to demoanaf.ro (searchCompany). anaf.js itself already falls back to
-        # cuifirma.ro when demoanaf.ro is down, but if BOTH providers are ever
-        # down at once, this step must not be able to stop "Run scraper" below
-        # -- that exact failure mode (a live external test dependency blocking
-        # the whole pipeline for days) took down a fleet-adjacent scraper on
-        # 2026-09-24. Test results are still generated and uploaded either way.
-        continue-on-error: true
+        # Blocking (since 2026-12): a failing test fails the run, "Run scraper"
+        # is skipped and the auto-heal job below opens the issue. This used to
+        # be non-blocking after the 2026-09-24 incident (tests/unit/demoanaf.test.js
+        # makes live calls to demoanaf.ro and a double provider outage stopped
+        # the pipeline for days) -- accepted trade-off: a red run is visible and
+        # healed, a silent green run with broken tests is not.
+        continue-on-error: false
         run: |
           mkdir -p docs/test-results
           npm run test:unit
@@ -113,10 +112,8 @@ jobs:
           cp test-report.html docs/test-results/pre-scrape-unit.html || true
 
       - name: Pre-scrape — Integration Tests
-        # Same live demoanaf.ro/cuifirma.ro dependency as the unit suite above
-        # (workflow.test.js also calls anaf.searchCompany) -- non-blocking for
-        # the same reason.
-        continue-on-error: true
+        # Blocking, same rule as the unit suite above.
+        continue-on-error: false
         run: |
           mkdir -p docs/test-results
           npm run test:integration
@@ -147,10 +144,10 @@ jobs:
           fi
 
       - name: Post-scrape — E2E Tests
-        # Same live demoanaf.ro dependency (scraper.test.js calls searchCompany)
-        # -- non-blocking so a broken external demo endpoint can't also skip
-        # Consistency Tests below, after a scrape that already succeeded.
-        continue-on-error: true
+        # Blocking, same rule as the pre-scrape suites. The scrape itself has
+        # already run and committed by this point; a failure here fails the run
+        # and opens the auto-heal issue.
+        continue-on-error: false
         run: |
           mkdir -p docs/test-results
           npm run test:e2e
@@ -176,7 +173,7 @@ jobs:
         # GitHub Pages 404s on the directory itself and the "Rezultate Teste"
         # button on docs/index.html links to a dead page. Every scraper in the
         # fleet had this bug. Build a tiny index linking whichever reports
-        # exist (continue-on-error above means some steps may not have run).
+        # exist (a failed test step means later steps may not have run).
         if: always()
         run: |
           mkdir -p docs/test-results
