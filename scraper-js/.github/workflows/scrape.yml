@@ -68,7 +68,7 @@ jobs:
             --arg loc "$DEFAULT_LOC" \
             --arg today "$TODAY" \
             --arg scraperFile "$SCRAPER_FILE" \
-            '{id:$id,company:$company,brand:$brand,status:"activ",location:[$loc],website:[$website],career:[$career],lastScraped:$today,scraperFile:$scraperFile}' \
+            '{id:$id,company:$company,brand:$brand,status:"activ",location:[$loc],website:(if $website == "" or $website == "null" then [] else [$website] end),career:(if $career == "" or $career == "null" then [] else [$career] end),lastScraped:$today,scraperFile:$scraperFile}' \
             > company_data.json
 
           curl -s -X PUT \
