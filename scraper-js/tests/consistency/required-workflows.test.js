@@ -17,6 +17,7 @@ const REQUIRED_WORKFLOWS = [
   "job-recovery-from-disaster.yml",
   "automation-template-sync-check.yml",
   "automation-health-summary.yml",
+  "automation-scrape-retry.yml",
 ];
 
 describe("Consistency: Required Workflows", () => {

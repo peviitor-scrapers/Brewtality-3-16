@@ -18,10 +18,11 @@ Show a `git diff --stat`. Flag before committing (and do not commit until confir
 
 ## Structure rules
 
-- `scraper/self-healing.js` · `scraper/validate.js` (JS) and
+- `scraper/self-healing.js` · `scraper/validate.js` · `scraper/http.js` (JS) and
   `scraper/self_healing.py` · `scraper/validate.py` · `scraper/fetch.py` (Py)
   are **generic** — no company/site knowledge. Keep them in step across the two
-  variants; document any divergence in `ai/SELF-HEALING.md`.
+  variants; document any divergence in `ai/SELF-HEALING.md`. Retry, API-outage
+  and exit-code behaviour is described in `ai/RESILIENCE.md` (both variants).
 - Only `config/*.json` and the `parse` layer are site-specific.
 - Company identity is `{{PLACEHOLDER}}` everywhere. If you add a new one, add it
   to the `map` in **both** `setup.js` and `setup.py` and to the README table.

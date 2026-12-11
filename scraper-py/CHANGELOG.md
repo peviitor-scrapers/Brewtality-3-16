@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.5.0] - 2026-12-11
+
+### Added
+- A separate, longer backoff for **HTTP 429** in `scraper/fetch.py` (15 s → 30 s → 60 s → 120 s, equal jitter) — the
+  Workday rate limits of December 2026. `Retry-After` is honoured as seconds or as an HTTP date. Cloudflare 520–524
+  are retried. New optional keys `retry.rateLimitBaseDelaySec` / `retry.rateLimitMaxDelaySec`; every `retry` key now
+  has a default, so an older `config/scraper.json` keeps working.
+- `api.ApiUnavailableError`: an `api.peviitor.ro` outage that outlasts the retries. `python -m scraper.main` exits
+  **75** for it, **2** for the canary; it also writes a GitHub annotation + job summary.
+- The 0-job canary now prints *why* (listing error, HTML size, cards parsed, sitemap/ANOFM counts, likely cause).
+- `ai/RESILIENCE.md`, `tests/test_resilience.py`.
+
+### Changed
+- **Automatic re-runs:** new `.github/workflows/automation-scrape-retry.yml` (calls the template's
+  `scrape-retry-reusable.yml`). A failed scheduled run stays red and is re-run after 15, 30, 60, 120 min (5 attempts);
+  the auto-heal issue opens only when the last attempt fails, and says which kind of failure it was
+  (API down / canary / crash / pre-scrape step). Added to the required workflows.
+- A failed post-write confirmation read no longer fails a run whose writes succeeded.
+
 ## [0.4.1] - 2026-12-01
 
 ### Fixed
