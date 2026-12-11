@@ -566,7 +566,7 @@ def cli(argv: list[str] | None = None) -> int:
             "warning",
             "api.peviitor.ro unavailable",
             f"{exc}\nNothing (or only part) was written. This is an outage of the peViitor API, "
-            "not a scraper bug -- the next scheduled run will catch up.",
+            "not a scraper bug -- a failed scheduled run is re-run automatically (automation-scrape-retry.yml).",
         )
         return EXIT_API_DOWN
     return EXIT_OK

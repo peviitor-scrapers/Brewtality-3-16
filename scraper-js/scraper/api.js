@@ -33,7 +33,8 @@ const TIMEOUT = 10000;
 /**
  * api.peviitor.ro is down (5xx / Cloudflare 52x / no connection) even after
  * every retry. Not a scraper bug: main() turns it into exit code 75 so the
- * workflow reports an outage instead of opening an auto-heal issue.
+ * workflow can tell an outage from a scraper bug (the run stays red and is
+ * re-run automatically; see ai/RESILIENCE.md).
  */
 export class ApiUnavailableError extends Error {
   constructor(what, detail) {

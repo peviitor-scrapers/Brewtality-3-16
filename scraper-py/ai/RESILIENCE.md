@@ -41,17 +41,37 @@ pages) and `rateLimitBaseDelaySec`.
 
 `scraper/api.py` turns a 5xx / 52x / connection failure that outlasts the retries
 into **`ApiUnavailableError`** (a 4xx is still a normal error — that is a bug
-on our side). The entry point maps it to **exit code 75**, and the
-scrape workflow then:
+on our side). The entry point maps it to **exit code 75**, so the run log and
+the auto-heal issue say "api.peviitor.ro was down", not "scraper crashed".
 
-- passes the step with a `::warning` annotation ("api.peviitor.ro unavailable");
-- does **not** open an auto-heal issue;
-- does **not** close an open auto-heal issue either (the scraper never got to
-  prove it works again).
+If only the final confirmation read fails (writes already succeeded), the run
+still ends OK and the summary says "unknown (API unavailable)".
 
-The next scheduled run catches up. If only the final confirmation read fails
-(writes already succeeded), the run still ends OK and the summary says
-"unknown (API unavailable)".
+## 2b. Automatic re-runs until it passes
+
+Every failure stays **red** (API down, 429, site down, canary, crash). A failed
+**scheduled** run is then re-run automatically by
+`.github/workflows/automation-scrape-retry.yml` (a `workflow_run` trigger that
+calls the template's `scrape-retry-reusable.yml`):
+
+| Attempt fails | Pause before the next one |
+|---|---|
+| 1 | 15 min |
+| 2 | 30 min |
+| 3 | 60 min |
+| 4 | 120 min |
+| 5 | stop — the auto-heal issue opens now |
+
+- Only the failed jobs are re-run, in the same run: when one passes, the run
+  turns green and the auto-heal close job runs.
+- No re-run if a newer Scrape run already exists, or if someone re-ran it by hand.
+- A manual `workflow_dispatch` run is not retried and reports at once.
+- GitHub limits: a job can run 6 h (longest pause 120 min, timeout 130 min); a
+  run can be re-run 50 times in 30 days (we stop at 5). On a private repo the
+  pauses count against Actions minutes (~3.75 h on a day where all attempts fail).
+- Change the numbers with `max_attempts` / `base_delay_minutes` /
+  `max_delay_minutes` in `automation-scrape-retry.yml`, and keep `max_attempts`
+  equal in `scrape.yml`.
 
 ## 3. 0 jobs — the canary, now with a reason
 
@@ -90,10 +110,10 @@ run's job summary, so it is visible without opening the log.
 | Exit | Meaning | Workflow |
 |---|---|---|
 | 0 | OK | green; closes an open auto-heal issue |
-| 2 | canary (0 jobs) | red; auto-heal issue says "0 jobs (canary)" |
-| 75 | `api.peviitor.ro` outage | green with warning; no issue opened or closed |
-| other | crash | red; auto-heal issue says "scraper crashed" |
-| (step never ran) | tests / install / company-core check failed | red; issue says "a pre-scrape step failed" |
+| 2 | canary (0 jobs) | red → automatic re-runs → issue "0 jobs (canary)" if all fail |
+| 75 | `api.peviitor.ro` outage | red → automatic re-runs → issue "api.peviitor.ro was down" if all fail |
+| other | crash | red → automatic re-runs → issue "scraper crashed" if all fail |
+| (step never ran) | tests / install / company-core check failed | red → automatic re-runs → issue "a pre-scrape step failed" |
 
 ## 5. Tests
 

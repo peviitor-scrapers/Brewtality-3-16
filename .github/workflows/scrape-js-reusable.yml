@@ -5,6 +5,10 @@ name: Scrape (reusable, JS)
 on:
   workflow_call:
     inputs:
+      max_attempts:
+        description: 'Attempts (first run + automatic re-runs) before the auto-heal issue opens. Keep equal to automation-scrape-retry.yml'
+        type: number
+        default: 5
       block_on_test_failure:
         description: 'A failing test step fails the run (and opens the auto-heal issue) instead of being ignored. Set false only to keep scraping while an external test dependency (demoanaf.ro) is down'
         type: boolean
@@ -143,8 +147,9 @@ jobs:
       - name: Run scraper
         id: run
         # Exit codes (scraper/index.js): 0 ok, 2 canary (0 jobs), 75 api.peviitor.ro
-        # outage, anything else a crash. An API outage is NOT a scraper bug: the step
-        # passes with a warning (no auto-heal issue); the next scheduled run catches up.
+        # outage, anything else a crash. Every failure stays red; a failed scheduled run is
+        # re-run automatically by the repo's automation-scrape-retry.yml (growing pauses),
+        # and the auto-heal issue opens only when the last attempt fails too.
         # Same gating rule as the Python template: only a manual workflow_dispatch
         # run can ask for dry-run (default true in the UI, so an explicit "false"
         # is required to write for real from there). A scheduled run has no
@@ -162,8 +167,8 @@ jobs:
           case "$code" in
             0)  echo "outcome=ok" >> "$GITHUB_OUTPUT" ;;
             75) echo "outcome=api_down" >> "$GITHUB_OUTPUT"
-                echo "::warning title=api.peviitor.ro unavailable::Nothing was written this run. Not a scraper bug; the next scheduled run catches up."
-                exit 0 ;;
+                echo "::error title=api.peviitor.ro unavailable::Nothing was written. Not a scraper bug: automation-scrape-retry.yml re-runs this run automatically."
+                exit 75 ;;
             2)  echo "outcome=canary" >> "$GITHUB_OUTPUT"; exit 2 ;;
             *)  echo "outcome=crash" >> "$GITHUB_OUTPUT"; exit "$code" ;;
           esac
@@ -297,7 +302,9 @@ jobs:
   autoheal:
     runs-on: ubuntu-latest
     needs: scrape
-    if: failure()
+    # A failed *scheduled* run is re-run by automation-scrape-retry.yml; open the issue
+    # only when the last attempt failed too. Any other trigger reports at once.
+    if: failure() && (github.event_name != 'schedule' || github.run_attempt >= inputs.max_attempts)
     permissions:
       issues: write
 
@@ -310,6 +317,7 @@ jobs:
           OUTCOME: ${{ needs.scrape.outputs.outcome }}
         run: |
           case "$OUTCOME" in
+            api_down) CAUSE="**api.peviitor.ro was down** on every attempt (5xx / 52x / no connection). Not a scraper bug; if it lasts, tell the peViitor API team." ;;
             canary)   CAUSE="**0 jobs (canary).** The careers site changed, blocked us or rate-limited us. The run summary / log has the diagnostics (HTTP status, page size, cards parsed) and the likely cause. Fix the selectors in the scraper config / parse layer." ;;
             crash)    CAUSE="**Scraper crashed** with an unexpected error. Read the traceback in the 'Run scraper' step." ;;
             "")       CAUSE="**A pre-scrape step failed** (tests, install or the company-core check), so the scraper did not run. Open the first red step." ;;
@@ -341,8 +349,8 @@ jobs:
           ## What failed
           ${CAUSE}
 
-          (An \`api.peviitor.ro\` outage does not open this issue: that run passes
-          with a warning and the next scheduled run catches up.)
+          (Scheduled runs are re-run automatically with growing pauses by
+          \`automation-scrape-retry.yml\`; this issue means every attempt failed.)
 
           ## To fix
           1. Open the run logs above, find the failed step.
@@ -356,10 +364,9 @@ jobs:
 
   autoheal-close:
     # autoheal-dedupe-v1: a passing run closes the open "Auto-heal: scrape workflow" issue.
-    # Not on an API-outage run: the scraper never got to prove it works again.
     runs-on: ubuntu-latest
     needs: scrape
-    if: success() && needs.scrape.outputs.outcome != 'api_down'
+    if: success()
     permissions:
       issues: write
     steps:

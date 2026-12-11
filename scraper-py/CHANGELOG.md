@@ -13,8 +13,10 @@
 - `ai/RESILIENCE.md`, `tests/test_resilience.py`.
 
 ### Changed
-- Scrape workflow: an API outage passes with a warning instead of opening an auto-heal issue (and does not close one);
-  the auto-heal issue says which kind of failure it was (canary / crash / pre-scrape step).
+- **Automatic re-runs:** new `.github/workflows/automation-scrape-retry.yml` (calls the template's
+  `scrape-retry-reusable.yml`). A failed scheduled run stays red and is re-run after 15, 30, 60, 120 min (5 attempts);
+  the auto-heal issue opens only when the last attempt fails, and says which kind of failure it was
+  (API down / canary / crash / pre-scrape step). Added to the required workflows.
 - A failed post-write confirmation read no longer fails a run whose writes succeeded.
 
 ## [0.4.1] - 2026-12-01

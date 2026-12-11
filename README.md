@@ -68,8 +68,9 @@ Generic, copy-verbatim modules:
 | retry / backoff (429 has its own, longer schedule) | `scraper/http.js` (`fetchWithRetry`) | `scraper/fetch.py` |
 | API outage / 0-job diagnostics / exit codes | `scraper/api.js` (`ApiUnavailableError`), `scraper/index.js` | `scraper/api.py`, `scraper/main.py` |
 
-Rate limits, API outages and 0-job runs: [`scraper-py/ai/RESILIENCE.md`](scraper-py/ai/RESILIENCE.md)
-(same text in `scraper-js/ai/`).
+Rate limits, API outages, 0-job runs and the automatic re-runs of a failed
+scheduled scrape (15 → 30 → 60 → 120 min, issue only after the 5th failure):
+[`scraper-py/ai/RESILIENCE.md`](scraper-py/ai/RESILIENCE.md) (same text in `scraper-js/ai/`).
 
 Full detail: [`scraper-js/ai/AGENTS.md`](scraper-js/ai/AGENTS.md) ·
 [`scraper-py/ai/SELF-HEALING.md`](scraper-py/ai/SELF-HEALING.md) (has the

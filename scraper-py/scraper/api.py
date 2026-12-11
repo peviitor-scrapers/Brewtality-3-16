@@ -22,7 +22,8 @@ API_BASE = "https://api.peviitor.ro/v1"
 class ApiUnavailableError(RuntimeError):
     """api.peviitor.ro is down (5xx / Cloudflare 52x / no connection) even
     after every retry. Not a scraper bug: ``main`` turns it into exit code 75
-    so the workflow reports an outage instead of opening an auto-heal issue."""
+    so the workflow can tell an outage from a scraper bug (the run stays red and
+    is re-run automatically; see ai/RESILIENCE.md)."""
 
     def __init__(self, what: str, detail: str):
         super().__init__(f"api.peviitor.ro unavailable during {what}: {detail}")

@@ -21,8 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ai/RESILIENCE.md`, `tests/unit/http.test.js`, `tests/unit/resilience.test.js`.
 
 ### Changed
-- Scrape workflow: an API outage passes with a warning instead of opening an auto-heal issue (and does not close one);
-  the auto-heal issue says which kind of failure it was (canary / crash / pre-scrape step).
+- **Automatic re-runs:** new `.github/workflows/automation-scrape-retry.yml` (calls the template's
+  `scrape-retry-reusable.yml`). A failed scheduled run stays red and is re-run after 15, 30, 60, 120 min (5 attempts);
+  the auto-heal issue opens only when the last attempt fails, and says which kind of failure it was
+  (API down / canary / crash / pre-scrape step). Added to the required workflows.
 - The company-core step tolerates an API outage (warning instead of failing the run) and sends empty
   `website` / `career` arrays when the company has none (port of the standalone workflow fix to the reusable one).
 - A 5xx from the API is now reported as `ApiUnavailableError` instead of `API … error: 5xx` (4xx keep the old message).
