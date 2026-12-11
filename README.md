@@ -65,7 +65,11 @@ Generic, copy-verbatim modules:
 |---|---|---|
 | cascade primitive | `scraper/self-healing.js` — `firstMatch`, `locateArticles`, `jsonLdJobPostings` | `scraper/self_healing.py` — `first_match`, `locate_articles`, `json_ld_job_postings` |
 | validation + canary | `scraper/validate.js` | `scraper/validate.py` |
-| retry / backoff | `scraper/api.js` (`fetchWithRetry`) | `scraper/fetch.py` |
+| retry / backoff (429 has its own, longer schedule) | `scraper/http.js` (`fetchWithRetry`) | `scraper/fetch.py` |
+| API outage / 0-job diagnostics / exit codes | `scraper/api.js` (`ApiUnavailableError`), `scraper/index.js` | `scraper/api.py`, `scraper/main.py` |
+
+Rate limits, API outages and 0-job runs: [`scraper-py/ai/RESILIENCE.md`](scraper-py/ai/RESILIENCE.md)
+(same text in `scraper-js/ai/`).
 
 Full detail: [`scraper-js/ai/AGENTS.md`](scraper-js/ai/AGENTS.md) ·
 [`scraper-py/ai/SELF-HEALING.md`](scraper-py/ai/SELF-HEALING.md) (has the

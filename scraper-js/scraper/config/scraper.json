@@ -2,6 +2,14 @@
   "userAgent": "job_seeker_ro_spider",
   "requestTimeoutMs": 10000,
   "pageDelayMs": 1000,
+  "retry": {
+    "maxAttempts": 5,
+    "baseDelayMs": 2000,
+    "maxDelayMs": 60000,
+    "rateLimitBaseDelayMs": 15000,
+    "rateLimitMaxDelayMs": 120000,
+    "retryStatus": [429, 500, 502, 503, 504, 520, 521, 522, 523, 524]
+  },
   "rendering": { "mode": "static", "waitSelector": "", "timeoutMs": 30000 },
   "staleJobDeletion": false,
   "manageCompany": true,

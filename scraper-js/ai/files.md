@@ -12,6 +12,7 @@
 | `scraper/validate-jobs.js` | **Generic deep validator (manual use).** Full GET requests, parses page body for "no longer available" keywords. Works with any CIF, single URL, or file. Slower but catches soft-404s. Not used by CI. |
 | `scraper/job-validator.js` | Shared validation primitives - exports validateByHead(url), validateByContent(url, opts), validateByBrowser(url, opts), DEFAULT_EXPIRED_KEYWORDS. Used by `validate-jobs.js`, `tests/validate-company-jobs.js`, and the deep-validate workflow. |
 | `scraper/self-healing.js` | **Generic** selector cascade — `firstMatch`, `locateArticles`, `jsonLdJobPostings`, `cssText`/`structuralText`/`regexText`. Primary CSS → fallback CSS → structural/JSON-LD → regex, `try/catch` + log per strategy. Consumed by `parseListing`. See `ai/AGENTS.md`. |
+| `scraper/http.js` | **Generic** retry/backoff — `fetchWithRetry`, `backoffDelayMs` (longer schedule for 429), `parseRetryAfter`. Twin of the Python `scraper/fetch.py`. See `ai/RESILIENCE.md`. |
 | `scraper/validate.js` | **Generic** pre-publish data validation — `validateJob` (url/title/location/salary), `filterValidJobs` (drops + logs), `assertScrapeYieldedJobs` (the 0-result canary). |
 | `scraper/markdown-generator.js` | Generates docs/jobs.md - exports generateJobsMarkdown(companyData, jobs) |
 

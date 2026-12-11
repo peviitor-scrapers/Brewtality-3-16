@@ -28,7 +28,7 @@ from .parse import (
     slugify,
     validate_ro_locations,
 )
-from .validate import assert_scrape_yielded_jobs, filter_valid_jobs
+from .validate import CanaryError, assert_scrape_yielded_jobs, filter_valid_jobs
 
 log = logging.getLogger("scraper.main")
 
@@ -106,17 +106,76 @@ def _match_sitemap_url_fuzzy(title: str, entries: list[dict]) -> str | None:
     return None
 
 
+# Exit codes of ``python -m scraper.main`` -- the reusable workflow maps them
+# to a failure category (see .github/workflows and ai/RESILIENCE.md).
+EXIT_OK = 0
+EXIT_CRASH = 1
+EXIT_CANARY = 2        # 0 jobs: the site changed / blocked us -- a scraper problem
+EXIT_API_DOWN = 75     # EX_TEMPFAIL: api.peviitor.ro outage -- not a scraper problem
+
+# What the last scrape_careers() saw, so a canary can say *why* it found 0 jobs.
+SCRAPE_DIAG: dict = {}
+
+
+def diagnose_zero_jobs(diag: dict) -> str:
+    """Human-readable cause + next step for a 0-job run, from ``SCRAPE_DIAG``."""
+    lines = [
+        f"listing URL:        {diag.get('listing_url')}",
+        f"rendering mode:     {diag.get('rendering_mode')}",
+        f"listing error:      {diag.get('listing_error') or '-'}",
+        f"listing HTML bytes: {diag.get('html_bytes', 0)}",
+        f"job cards parsed:   {diag.get('items_parsed', 0)}",
+        f"sitemap permalinks: {diag.get('sitemap_entries', 0)}",
+        f"ANOFM jobs:         {diag.get('anofm_jobs', 0)}",
+    ]
+    err = diag.get("listing_error") or ""
+    html_bytes = diag.get("html_bytes", 0)
+    if err:
+        if "429" in err:
+            hint = ("the careers site rate-limited us (HTTP 429) even after backoff -- raise "
+                    "pageDelaySec / retry.rateLimitBaseDelaySec in config/scraper.json")
+        elif "403" in err:
+            hint = "the careers site refused us (HTTP 403) -- likely bot protection; try rendering.mode=browser"
+        elif "404" in err or "410" in err:
+            hint = "the careers URL no longer exists -- update sources.listing in config/scraper.json"
+        else:
+            hint = "the careers site did not answer -- check it in a browser; if it is up, rerun"
+    elif html_bytes and html_bytes < 2048:
+        hint = ("the page is almost empty -- the job list is probably built in JavaScript: "
+                "set rendering.mode to \"auto\" or \"browser\" in config/scraper.json")
+    elif diag.get("rendering_mode") == "static":
+        hint = ("the page loaded but no job card matched -- the site's markup changed (update the "
+                "selectors in config/scraper.json / parse.py), or the list is JS-rendered "
+                "(try rendering.mode=\"auto\")")
+    else:
+        hint = ("the page loaded but no job card matched -- the site's markup changed: update "
+                "the selectors in config/scraper.json / parse.py")
+    return "\n".join(lines + [f"likely cause:       {hint}"])
+
+
 def scrape_careers() -> list[dict]:
     listing_url = scraper["sources"]["listing"]
     log.info("scraping %s ...", listing_url)
     entries = fetch_sitemap_job_urls()
+    SCRAPE_DIAG.clear()
+    SCRAPE_DIAG.update({
+        "listing_url": listing_url,
+        "rendering_mode": browser.MODE,
+        "sitemap_entries": len(entries),
+        "listing_error": None,
+        "html_bytes": 0,
+        "items_parsed": 0,
+    })
 
     try:
         html = browser.get_html(listing_url, label="listing", parse_ok=lambda h: bool(parse_listing(h)))
+        SCRAPE_DIAG["html_bytes"] = len(html or "")
         items = parse_listing(html)
     except Exception as exc:  # noqa: BLE001
         log.info("listing error: %s", exc)
+        SCRAPE_DIAG["listing_error"] = f"{type(exc).__name__}: {exc}"
         items = []
+    SCRAPE_DIAG["items_parsed"] = len(items)
 
     jobs: list[dict] = []
     if items:
@@ -389,10 +448,21 @@ def run(*, dry_run: bool = False) -> int:
             seen_urls.add(job["url"])
     log.info("jobs from ANOFM: %d", len(anofm_jobs))
     log.info("total jobs scraped (careers site + ANOFM): %d", len(raw_jobs))
+    SCRAPE_DIAG["anofm_jobs"] = len(anofm_jobs)
 
-    assert_scrape_yielded_jobs(raw_jobs)  # canary
-    valid_jobs, _ = filter_valid_jobs(raw_jobs)
-    assert_scrape_yielded_jobs(valid_jobs)  # everything failed validation -> also a canary
+    try:
+        assert_scrape_yielded_jobs(raw_jobs)  # canary
+    except CanaryError as exc:
+        raise CanaryError(f"{exc}\n{diagnose_zero_jobs(SCRAPE_DIAG)}") from None
+    valid_jobs, dropped = filter_valid_jobs(raw_jobs)
+    try:
+        assert_scrape_yielded_jobs(valid_jobs)  # everything failed validation -> also a canary
+    except CanaryError as exc:
+        reasons = sorted({e for _, errs in dropped for e in errs})[:5]
+        raise CanaryError(
+            f"{exc}\nall {len(raw_jobs)} scraped job(s) failed validation -- the parser is "
+            f"extracting the wrong elements. First reasons: {'; '.join(reasons)}"
+        ) from None
 
     jobs = [_to_job_model(j, cif, company_name) for j in valid_jobs]
     jobs = _drop_dead_urls(jobs)
@@ -444,7 +514,12 @@ def run(*, dry_run: bool = False) -> int:
     # upsert. A silently-failed or partially-applied write would otherwise be
     # reported as a success.
     time.sleep(_SOLR_SETTLE_DELAY_SEC)
-    final = api.query_solr(COMPANY_CIF)
+    try:
+        final = api.query_solr(COMPANY_CIF)
+    except api.ApiUnavailableError as exc:
+        # the writes above already succeeded; only the confirmation read failed
+        log.warning("could not re-read SOLR for the summary: %s", exc)
+        final = {"numFound": "unknown (API unavailable)", "docs": []}
 
     log.info("=== SUMMARY ===")
     log.info("scraped this run:            %d", len(jobs))
@@ -454,15 +529,49 @@ def run(*, dry_run: bool = False) -> int:
              " — kept (staleJobDeletion=false)" if gone and not scraper["staleJobDeletion"] else "")
     for u in gone[:10]:
         log.info("    - %s", u)
-    log.info("jobs in SOLR after scrape:    %d", final["numFound"])
+    log.info("jobs in SOLR after scrape:    %s", final["numFound"])
     return len(jobs)
 
 
-if __name__ == "__main__":
+def _gha_escape(text: str) -> str:
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def _report(level: str, title: str, message: str) -> None:
+    """Log, plus a GitHub Actions annotation and a job-summary section when
+    running in Actions (no-op locally)."""
+    getattr(log, level)("%s\n%s", title, message)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::{level} title={title}::{_gha_escape(message)}", flush=True)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as fh:
+            fh.write(f"### {title}\n\n```\n{message}\n```\n")
+
+
+def cli(argv: list[str] | None = None) -> int:
+    """Entry point; returns the process exit code (see EXIT_*)."""
     import argparse
 
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="run the whole flow without writing to the API")
-    ns = ap.parse_args()
-    run(dry_run=ns.dry_run)
+    ns = ap.parse_args(argv)
+    try:
+        run(dry_run=ns.dry_run)
+    except CanaryError as exc:
+        _report("error", "Canary: 0 jobs scraped", str(exc))
+        return EXIT_CANARY
+    except api.ApiUnavailableError as exc:
+        _report(
+            "warning",
+            "api.peviitor.ro unavailable",
+            f"{exc}\nNothing (or only part) was written. This is an outage of the peViitor API, "
+            "not a scraper bug -- the next scheduled run will catch up.",
+        )
+        return EXIT_API_DOWN
+    return EXIT_OK
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    sys.exit(cli())

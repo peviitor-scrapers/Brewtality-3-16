@@ -96,6 +96,14 @@ export function filterValidJobs(jobs) {
   return { kept, dropped };
 }
 
+/** Thrown when a run scraped nothing — abort before writing anything. */
+export class CanaryError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "CanaryError";
+  }
+}
+
 /**
  * Canary — a run that scrapes nothing from any source almost always means the
  * page structure changed, not that the company genuinely has zero openings.
@@ -106,7 +114,7 @@ export function filterValidJobs(jobs) {
 export function assertScrapeYieldedJobs(jobsOrCount) {
   const count = Array.isArray(jobsOrCount) ? jobsOrCount.length : Number(jobsOrCount);
   if (!count) {
-    throw new Error(
+    throw new CanaryError(
       "canary: 0 jobs scraped from all sources — aborting before any write " +
       "(a broken listing selector is far more likely than a company with no jobs)"
     );

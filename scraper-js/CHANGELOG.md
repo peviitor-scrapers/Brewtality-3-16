@@ -6,6 +6,30 @@ starts its own changelog from its first release.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-11
+
+### Added
+- `scraper/http.js` — the generic retry helper (`fetchWithRetry`, `backoffDelayMs`, `parseRetryAfter`), twin of the
+  Python `scraper/fetch.py`. Now used by **every** request: careers listing, sitemap, ANOFM and all `api.peviitor.ro`
+  calls (before, only `querySOLR` / `upsertJobs` retried; the listing, sitemap, ANOFM and company calls did not).
+- A separate, longer backoff for **HTTP 429** (15 s → 30 s → 60 s → 120 s, equal jitter) — the Workday rate limits of
+  December 2026. `Retry-After` is honoured as seconds or as an HTTP date. Cloudflare 520–524 are retried.
+- `retry` block in `scraper/config/scraper.json` (all keys optional; old configs keep the defaults).
+- `ApiUnavailableError` (api.js): an `api.peviitor.ro` outage that outlasts the retries. `main()` exits **75** for it,
+  **2** for the canary, **1** for a crash; it also writes a GitHub annotation + job summary.
+- The 0-job canary now prints *why* (listing error, HTML size, cards parsed, sitemap/ANOFM counts, likely cause).
+- `ai/RESILIENCE.md`, `tests/unit/http.test.js`, `tests/unit/resilience.test.js`.
+
+### Changed
+- Scrape workflow: an API outage passes with a warning instead of opening an auto-heal issue (and does not close one);
+  the auto-heal issue says which kind of failure it was (canary / crash / pre-scrape step).
+- The company-core step tolerates an API outage (warning instead of failing the run) and sends empty
+  `website` / `career` arrays when the company has none (port of the standalone workflow fix to the reusable one).
+- A 5xx from the API is now reported as `ApiUnavailableError` instead of `API … error: 5xx` (4xx keep the old message).
+
+### Fixed
+- The auto-heal step's `gh issue create` had lost its `--body` line, so on a failed run the issue was never opened.
+
 ## [1.3.1] - 2026-12-01
 
 ### Fixed
