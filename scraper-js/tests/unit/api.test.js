@@ -60,9 +60,15 @@ describe('scraper/api.js', () => {
     });
 
     it('should throw on HTTP error', async () => {
+      mockFetch.mockResolvedValue(makeErrorResponse(400, 'Bad Request'));
+
+      await expect(solr.querySOLR('39176747')).rejects.toThrow('API jobs query error: 400');
+    });
+
+    it('should report a 5xx that outlasts the retries as an API outage', async () => {
       mockFetch.mockResolvedValue(makeErrorResponse(500, 'Internal Server Error'));
 
-      await expect(solr.querySOLR('39176747')).rejects.toThrow('API jobs query error: 500');
+      await expect(solr.querySOLR('39176747')).rejects.toBeInstanceOf(solr.ApiUnavailableError);
     });
 
     it('should retry a transient 503 and then succeed', async () => {
@@ -132,9 +138,15 @@ describe('scraper/api.js', () => {
     });
 
     it('should throw on HTTP error', async () => {
+      mockFetch.mockResolvedValue(makeErrorResponse(400, 'Error'));
+
+      await expect(solr.deleteJobByUrl('https://test.com/bad')).rejects.toThrow('API jobs delete error: 400');
+    });
+
+    it('should report a 5xx as an API outage', async () => {
       mockFetch.mockResolvedValue(makeErrorResponse(500, 'Error'));
 
-      await expect(solr.deleteJobByUrl('https://test.com/bad')).rejects.toThrow('API jobs delete error: 500');
+      await expect(solr.deleteJobByUrl('https://test.com/bad')).rejects.toBeInstanceOf(solr.ApiUnavailableError);
     });
   });
 
@@ -146,9 +158,15 @@ describe('scraper/api.js', () => {
     });
 
     it('should throw on HTTP error', async () => {
+      mockFetch.mockResolvedValue(makeErrorResponse(400, 'Error'));
+
+      await expect(solr.deleteJobsByCIF('39176747')).rejects.toThrow('API jobs delete error: 400');
+    });
+
+    it('should report a 5xx as an API outage', async () => {
       mockFetch.mockResolvedValue(makeErrorResponse(500, 'Error'));
 
-      await expect(solr.deleteJobsByCIF('39176747')).rejects.toThrow('API jobs delete error: 500');
+      await expect(solr.deleteJobsByCIF('39176747')).rejects.toBeInstanceOf(solr.ApiUnavailableError);
     });
   });
 

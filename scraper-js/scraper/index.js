@@ -1,12 +1,12 @@
-import fetch from "node-fetch";
 import fs from "fs";
 import { fileURLToPath } from "url";
 import { validateAndGetCompany } from "./company.js";
-import { querySOLR, upsertJobs, upsertCompany, deleteJobByUrl } from "./api.js";
+import { querySOLR, upsertJobs, upsertCompany, deleteJobByUrl, ApiUnavailableError } from "./api.js";
+import { fetchWithRetry } from "./http.js";
 import { generateJobsMarkdown } from "./markdown-generator.js";
-import { filterValidJobs, assertScrapeYieldedJobs } from "./validate.js";
+import { filterValidJobs, assertScrapeYieldedJobs, CanaryError } from "./validate.js";
 import { validateByContent } from "./job-validator.js";
-import { getHtml } from "./browser.js";
+import { getHtml, MODE as RENDERING_MODE } from "./browser.js";
 import { locateArticles, firstMatch, regexText, textFromHtml } from "./self-healing.js";
 import companyConfig from "./config/company.js";
 import scraperConfig, { userAgent } from "./config/scraper.js";
@@ -17,7 +17,6 @@ const ROMANIAN_LOCALITIES = new Set(
 
 const COMPANY_CIF = companyConfig.id;
 
-const TIMEOUT = scraperConfig.requestTimeoutMs;
 const PAGE_DELAY = scraperConfig.pageDelayMs;
 const OWN_URL_PREFIX = scraperConfig.ownJobUrlPrefix;
 
@@ -137,10 +136,9 @@ async function fetchSitemapJobUrls() {
   const sitemapUrl = scraperConfig.sources.sitemap;
   if (!sitemapUrl || sitemapUrl.startsWith("{{")) return []; // not configured
   try {
-    const res = await fetch(sitemapUrl, {
-      timeout: TIMEOUT,
+    const res = await fetchWithRetry(sitemapUrl, {
       headers: { "User-Agent": userAgent }
-    });
+    }, "sitemap");
     if (!res.ok) {
       console.log(`  Sitemap returned ${res.status}`);
       return [];
@@ -267,6 +265,55 @@ function locationFromTitle(title) {
   return hit ? [hit] : scraperConfig.defaultLocation;
 }
 
+// Exit codes of `node scraper/index.js` -- the reusable workflow maps them to
+// a failure category (see .github/workflows and ai/RESILIENCE.md).
+export const EXIT_OK = 0;
+export const EXIT_CRASH = 1;
+export const EXIT_CANARY = 2;     // 0 jobs: the site changed / blocked us -- a scraper problem
+export const EXIT_API_DOWN = 75;  // EX_TEMPFAIL: api.peviitor.ro outage -- not a scraper problem
+
+// What the last scrapeCareers() saw, so a canary can say *why* it found 0 jobs.
+export const SCRAPE_DIAG = {};
+
+/** Human-readable cause + next step for a 0-job run, from SCRAPE_DIAG. */
+export function diagnoseZeroJobs(diag) {
+  const lines = [
+    `listing URL:        ${diag.listingUrl}`,
+    `rendering mode:     ${diag.renderingMode}`,
+    `listing error:      ${diag.listingError || "-"}`,
+    `listing HTML bytes: ${diag.htmlBytes || 0}`,
+    `job cards parsed:   ${diag.itemsParsed || 0}`,
+    `sitemap permalinks: ${diag.sitemapEntries || 0}`,
+    `ANOFM jobs:         ${diag.anofmJobs || 0}`
+  ];
+  const err = diag.listingError || "";
+  const htmlBytes = diag.htmlBytes || 0;
+  let hint;
+  if (err) {
+    if (err.includes("429")) {
+      hint = "the careers site rate-limited us (HTTP 429) even after backoff -- raise " +
+        "pageDelayMs / retry.rateLimitBaseDelayMs in scraper/config/scraper.json";
+    } else if (err.includes("403")) {
+      hint = "the careers site refused us (HTTP 403) -- likely bot protection; try rendering.mode=browser";
+    } else if (err.includes("404") || err.includes("410")) {
+      hint = "the careers URL no longer exists -- update sources.listing in scraper/config/scraper.json";
+    } else {
+      hint = "the careers site did not answer -- check it in a browser; if it is up, rerun";
+    }
+  } else if (htmlBytes && htmlBytes < 2048) {
+    hint = "the page is almost empty -- the job list is probably built in JavaScript: " +
+      "set rendering.mode to \"auto\" or \"browser\" in scraper/config/scraper.json";
+  } else if (diag.renderingMode === "static") {
+    hint = "the page loaded but no job card matched -- the site's markup changed (update the " +
+      "selectors in scraper/config/scraper.json / parseListing), or the list is JS-rendered " +
+      "(try rendering.mode=\"auto\")";
+  } else {
+    hint = "the page loaded but no job card matched -- the site's markup changed: update " +
+      "the selectors in scraper/config/scraper.json / parseListing";
+  }
+  return [...lines, `likely cause:       ${hint}`].join("\n");
+}
+
 async function scrapeCareers() {
   console.log(`Scraping ${scraperConfig.sources.listing} ...`);
   const jobs = [];
@@ -274,13 +321,27 @@ async function scrapeCareers() {
   const sitemapEntries = await fetchSitemapJobUrls();
   await sleep(PAGE_DELAY);
 
+  for (const k of Object.keys(SCRAPE_DIAG)) delete SCRAPE_DIAG[k];
+  Object.assign(SCRAPE_DIAG, {
+    listingUrl: scraperConfig.sources.listing,
+    renderingMode: RENDERING_MODE,
+    sitemapEntries: sitemapEntries.length,
+    listingError: null,
+    htmlBytes: 0,
+    itemsParsed: 0
+  });
+
   let listingItems = [];
   try {
-    listingItems = parseListing(await fetchListing());
+    const html = await fetchListing();
+    SCRAPE_DIAG.htmlBytes = (html || "").length;
+    listingItems = parseListing(html);
     console.log(`  Listing: ${listingItems.length} open positions`);
   } catch (err) {
     console.log(`  Listing error: ${err.message}`);
+    SCRAPE_DIAG.listingError = `${err.name}: ${err.message}`;
   }
+  SCRAPE_DIAG.itemsParsed = listingItems.length;
 
   if (listingItems.length > 0) {
     // Resolve every item's URL in two passes so an exact sitemap match
@@ -380,15 +441,14 @@ async function searchANOFM(cif) {
       sort: { created_at: "desc" },
       employer_tax_code: cif
     };
-    const res = await fetch("https://mediere.anofm.ro/api/entity/vw_public_job_posting", {
+    const res = await fetchWithRetry("https://mediere.anofm.ro/api/entity/vw_public_job_posting", {
       method: "POST",
-      timeout: TIMEOUT,
       headers: {
         "Content-Type": "application/json",
         "User-Agent": userAgent
       },
       body: JSON.stringify(payload)
-    });
+    }, "anofm");
     if (!res.ok) {
       console.log(`  ANOFM returned ${res.status}`);
       return jobs;
@@ -603,13 +663,28 @@ async function main(dryRun = process.argv.includes("--dry-run")) {
     console.log(`Jobs from ANOFM: ${anofmJobs.length}`);
 
     console.log(`Total jobs scraped (careers site + ANOFM): ${rawJobs.length}`);
+    SCRAPE_DIAG.anofmJobs = anofmJobs.length;
 
     // Canary — abort before writing anything if every source came back empty.
-    assertScrapeYieldedJobs(rawJobs);
+    try {
+      assertScrapeYieldedJobs(rawJobs);
+    } catch (err) {
+      if (err instanceof CanaryError) throw new CanaryError(`${err.message}\n${diagnoseZeroJobs(SCRAPE_DIAG)}`);
+      throw err;
+    }
 
     // Drop jobs with a broken URL / empty title / bad data before publishing.
-    const { kept: validJobs } = filterValidJobs(rawJobs);
-    assertScrapeYieldedJobs(validJobs); // everything failed validation → also a canary
+    const { kept: validJobs, dropped } = filterValidJobs(rawJobs);
+    try {
+      assertScrapeYieldedJobs(validJobs); // everything failed validation → also a canary
+    } catch (err) {
+      if (!(err instanceof CanaryError)) throw err;
+      const reasons = [...new Set(dropped.flatMap((d) => d.errors))].sort().slice(0, 5);
+      throw new CanaryError(
+        `${err.message}\nall ${rawJobs.length} scraped job(s) failed validation -- the parser is ` +
+        `extracting the wrong elements. First reasons: ${reasons.join("; ")}`
+      );
+    }
 
     const scrapedCount = validJobs.length;
     const jobs = validJobs.map(job => mapToJobModel(job, cif));
@@ -696,8 +771,16 @@ async function main(dryRun = process.argv.includes("--dry-run")) {
     }
 
     console.log("\n=== Step 5: Summary ===");
-    await sleep(2000);
-    const finalResult = await querySOLR(COMPANY_CIF);
+    await sleep(IS_TEST ? 0 : 2000);
+    let finalResult;
+    try {
+      finalResult = await querySOLR(COMPANY_CIF);
+    } catch (err) {
+      if (!(err instanceof ApiUnavailableError)) throw err;
+      // the writes above already succeeded; only the confirmation read failed
+      console.warn(`Could not re-read SOLR for the summary: ${err.message}`);
+      finalResult = { numFound: "unknown (API unavailable)", docs: [] };
+    }
 
     // Diff this run against what was in SOLR before it.
     const scrapedUrls = new Set(transformedPayload.jobs.map(job => job.url));
@@ -722,15 +805,47 @@ async function main(dryRun = process.argv.includes("--dry-run")) {
 
     console.log("\n=== DONE ===");
     console.log("Scraper completed successfully!");
+    return EXIT_OK;
 
   } catch (err) {
+    if (err instanceof CanaryError) {
+      report("error", "Canary: 0 jobs scraped", err.message);
+      return EXIT_CANARY;
+    }
+    if (err instanceof ApiUnavailableError) {
+      report(
+        "warning",
+        "api.peviitor.ro unavailable",
+        `${err.message}\nNothing (or only part) was written. This is an outage of the peViitor API, ` +
+        "not a scraper bug -- a failed scheduled run is re-run automatically (automation-scrape-retry.yml)."
+      );
+      return EXIT_API_DOWN;
+    }
     console.error("Scraper failed:", err);
-    process.exit(1);
+    return EXIT_CRASH;
   }
 }
 
-export { mapToJobModel, transformJobsForSOLR, scrapeCareers, fetchSitemapJobUrls, parseListing, slugify, matchSitemapUrl, matchSitemapUrlExact, parseDeadline, dropDeadUrls };
+const IS_TEST = Boolean(process.env.JEST_WORKER_ID);
+
+const ghaEscape = (text) => String(text).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+
+/**
+ * Log, plus a GitHub Actions annotation and a job-summary section when running
+ * in Actions (no-op locally).
+ */
+export function report(level, title, message) {
+  (level === "error" ? console.error : console.warn)(`${title}\n${message}`);
+  if (process.env.GITHUB_ACTIONS === "true") {
+    console.log(`::${level} title=${title}::${ghaEscape(message)}`);
+  }
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### ${title}\n\n\`\`\`\n${message}\n\`\`\`\n`, "utf-8");
+  }
+}
+
+export { main, mapToJobModel, transformJobsForSOLR, scrapeCareers, fetchSitemapJobUrls, parseListing, slugify, matchSitemapUrl, matchSitemapUrlExact, parseDeadline, dropDeadUrls };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main();
+  main().then((code) => { process.exitCode = code; });
 }

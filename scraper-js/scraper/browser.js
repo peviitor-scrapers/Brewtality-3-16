@@ -14,14 +14,13 @@
 // Playwright is imported lazily: a scraper that stays in "static" mode does not
 // need browser binaries (`npx playwright install chromium`).
 
-import fetch from "node-fetch";
 import scraperConfig, { userAgent } from "./config/scraper.js";
+import { fetchWithRetry } from "./http.js";
 
 const R = scraperConfig.rendering || {};
 export const MODE = R.mode || "static";
 const WAIT_SELECTOR = R.waitSelector || null;
 const TIMEOUT_MS = Number(R.timeoutMs || 30000);
-const REQUEST_TIMEOUT = scraperConfig.requestTimeoutMs;
 export const VALID_MODES = ["static", "browser", "auto"];
 
 export class BrowserUnavailable extends Error {
@@ -67,7 +66,8 @@ export async function renderHtml(
 }
 
 async function staticFetch(url) {
-  const res = await fetch(url, { timeout: REQUEST_TIMEOUT, headers: { "User-Agent": userAgent } });
+  // retry/backoff (incl. the longer 429 schedule) like the Python template's fetch.get
+  const res = await fetchWithRetry(url, { headers: { "User-Agent": userAgent } }, "listing");
   if (!res.ok) throw new Error(`${url} returned ${res.status}`);
   return res.text();
 }

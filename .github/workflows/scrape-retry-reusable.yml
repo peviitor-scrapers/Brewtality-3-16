@@ -1,0 +1,90 @@
+name: Scrape retry (reusable)
+
+# Re-runs a failed scheduled Scrape run automatically, with growing pauses,
+# until it passes or the attempts run out. Called by each company scraper's own
+# .github/workflows/automation-scrape-retry.yml (a `workflow_run` trigger, which
+# fires again after every re-run attempt -- that is what makes this a loop).
+#
+#   attempt 1 fails -> wait 15 min -> re-run   (attempt 2)
+#   attempt 2 fails -> wait 30 min -> re-run   (attempt 3)
+#   attempt 3 fails -> wait 60 min -> re-run   (attempt 4)
+#   attempt 4 fails -> wait 120 min -> re-run  (attempt 5)
+#   attempt 5 fails -> stop; scrape-reusable.yml's autoheal job opens the issue
+#
+# The failed run stays red until a re-run passes (then it turns green, and the
+# auto-heal close job runs). Only the failed jobs are re-run.
+#
+# GitHub limits respected: a job may run 6 h (the longest wait is 120 min, the
+# job has a 130 min timeout); a run may be re-run up to 50 times within 30 days
+# (we stop at 5). The wait runs on a runner: free on public repositories, it
+# counts against the minutes quota on private ones (~3.75 h per fully failed day).
+
+on:
+  workflow_call:
+    inputs:
+      run_id:
+        description: 'github.event.workflow_run.id of the failed Scrape run'
+        type: string
+        required: true
+      run_attempt:
+        description: 'github.event.workflow_run.run_attempt of the failed Scrape run'
+        type: number
+        required: true
+      workflow_id:
+        description: 'github.event.workflow_run.workflow_id (to skip when a newer run exists)'
+        type: string
+        required: true
+      max_attempts:
+        description: 'Total attempts including the first run. Keep equal to scrape-reusable.yml max_attempts'
+        type: number
+        default: 5
+      base_delay_minutes:
+        description: 'Pause before the first re-run; doubles each time'
+        type: number
+        default: 15
+      max_delay_minutes:
+        description: 'Upper bound for one pause (must stay well under the 6 h job limit)'
+        type: number
+        default: 120
+
+jobs:
+  retry:
+    if: inputs.run_attempt < inputs.max_attempts
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    permissions:
+      actions: write
+    steps:
+      - name: Wait, then re-run the failed jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+          ATTEMPT: ${{ inputs.run_attempt }}
+          MAX: ${{ inputs.max_attempts }}
+          BASE: ${{ inputs.base_delay_minutes }}
+          CAP: ${{ inputs.max_delay_minutes }}
+          WORKFLOW_ID: ${{ inputs.workflow_id }}
+        run: |
+          DELAY=$(( BASE * (1 << (ATTEMPT - 1)) ))
+          [ "$DELAY" -gt "$CAP" ] && DELAY=$CAP
+          NEXT=$(( ATTEMPT + 1 ))
+          echo "Scrape run ${RUN_ID} failed (attempt ${ATTEMPT}/${MAX}). Re-run ${NEXT}/${MAX} in ${DELAY} min."
+          echo "### Scrape failed (attempt ${ATTEMPT}/${MAX}) - automatic re-run ${NEXT}/${MAX} in ${DELAY} min" >> "$GITHUB_STEP_SUMMARY"
+          sleep $(( DELAY * 60 ))
+
+          # A newer Scrape run (next cron, or a manual one) started meanwhile -> it
+          # supersedes this one; re-running stale data would only add noise.
+          LATEST=$(gh api "repos/${REPO}/actions/workflows/${WORKFLOW_ID}/runs?per_page=1" --jq '.workflow_runs[0].id')
+          if [ "$LATEST" != "$RUN_ID" ]; then
+            echo "A newer Scrape run (${LATEST}) exists -- not re-running ${RUN_ID}."
+            exit 0
+          fi
+          STATE=$(gh api "repos/${REPO}/actions/runs/${RUN_ID}" --jq '"\(.status) \(.conclusion)"')
+          if [ "$STATE" != "completed failure" ]; then
+            echo "Run ${RUN_ID} is '${STATE}' now (someone re-ran it?) -- nothing to do."
+            exit 0
+          fi
+
+          gh api -X POST "repos/${REPO}/actions/runs/${RUN_ID}/rerun-failed-jobs"
+          echo "Re-run ${NEXT}/${MAX} of ${RUN_ID} started: ${GITHUB_SERVER_URL}/${REPO}/actions/runs/${RUN_ID}"

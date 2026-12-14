@@ -6,7 +6,9 @@
     "maxAttempts": 5,
     "baseDelaySec": 2.0,
     "maxDelaySec": 60.0,
-    "retryStatus": [429, 500, 502, 503, 504]
+    "rateLimitBaseDelaySec": 15.0,
+    "rateLimitMaxDelaySec": 120.0,
+    "retryStatus": [429, 500, 502, 503, 504, 520, 521, 522, 523, 524]
   },
   "rendering": {"mode": "static", "waitSelector": "", "timeoutMs": 30000},
   "staleJobDeletion": false,
