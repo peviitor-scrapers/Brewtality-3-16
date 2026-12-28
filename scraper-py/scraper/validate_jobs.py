@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -54,16 +55,33 @@ Examples:
 """
 
 
+def classify(result: dict) -> str:
+    """Only HTTP 404/410, or an expired message on a page that loaded, means the
+    job is gone ("expired"). A 403, 429, 5xx, timeout or anti-bot page says
+    nothing about the job, so it is an "error" and the job is kept. Twin of
+    ``classifyCheck`` in ``scraper-js/tests/helpers/check-verdict.js``.
+    """
+    code = result["httpStatus"]
+    if code in (404, 410):
+        return "expired"
+    if result["status"] == "active":
+        return "active"
+    if result["status"] == "expired" and 200 <= code < 300:
+        return "expired"
+    return "error"
+
+
 def check_urls(urls: list[str]) -> dict[str, list[dict]]:
     print(f"=== Validating {len(urls)} URLs ===\n")
     results: dict[str, list[dict]] = {"active": [], "expired": [], "error": []}
 
     for i, url in enumerate(urls, 1):
         result = validate_by_content(url)
-        results[result["status"]].append(result)
+        verdict = classify(result)
+        results[verdict].append(result)
 
-        icon = {"active": "OK", "expired": "EXPIRED", "error": "ERROR"}[result["status"]]
-        print(f"[{icon}] [{i}/{len(urls)}] {result['status']} (HTTP {result['httpStatus']}) - {url}")
+        icon = {"active": "OK", "expired": "EXPIRED", "error": "UNKNOWN"}[verdict]
+        print(f"[{icon}] [{i}/{len(urls)}] {verdict} (HTTP {result['httpStatus']}) - {url}")
         if result["title"]:
             print(f"   Title: {result['title'][:60]}...")
         if result["error"]:
@@ -73,7 +91,10 @@ def check_urls(urls: list[str]) -> dict[str, list[dict]]:
     print(f"Total: {len(urls)}")
     print(f"Active: {len(results['active'])}")
     print(f"Expired: {len(results['expired'])}")
-    print(f"Error: {len(results['error'])}")
+    print(f"Could not be verified, kept: {len(results['error'])}")
+    reasons = Counter(f"HTTP {r['httpStatus']}" if r["httpStatus"] else f"no response ({r['error']})" for r in results["error"])
+    for reason, count in reasons.items():
+        print(f"  {count} x {reason}")
     return results
 
 
