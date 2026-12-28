@@ -345,6 +345,8 @@ let OWN_PREFIX = "{{JOB_URL_PREFIX}}";
 // Jobs are stored with a zero-padded 8-digit CIF (Peviitor API requirement),
 // while company.json keeps the real CIF. Compare with leading zeros stripped.
 const normalizeCif = (v) => String(v ?? "").replace(/^0+/, "");
+// The scraper stores the company record under the CIF padded to 8 digits.
+const storedCif = (v) => String(v ?? "").padStart(8, "0");
 
 async function loadCompanyConfig() {
   try {
@@ -444,7 +446,7 @@ else setLang("ro");
 
 async function loadStats() {
   try {
-    const cRes = await fetch(`https://api.peviitor.ro/v1/company/?cif=${COMPANY_CIF}`, {
+    const cRes = await fetch(`https://api.peviitor.ro/v1/company/?cif=${storedCif(COMPANY_CIF)}`, {
       headers: { origin: "https://peviitor.ro", referer: "https://peviitor.ro/" }
     });
     const cData = await cRes.json();
