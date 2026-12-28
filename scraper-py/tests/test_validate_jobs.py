@@ -38,6 +38,47 @@ def test_check_urls_classifies_by_status(monkeypatch):
     assert [r["url"] for r in results["error"]] == ["c"]
 
 
+@pytest.mark.parametrize(
+    ("status", "code", "verdict"),
+    [
+        ("active", 200, "active"),
+        ("expired", 404, "expired"),
+        ("expired", 410, "expired"),
+        ("expired", 200, "expired"),
+        ("expired", 403, "error"),
+        ("expired", 429, "error"),
+        ("expired", 500, "error"),
+        ("expired", 503, "error"),
+        ("error", 0, "error"),
+    ],
+)
+def test_classify(status, code, verdict):
+    assert vj.classify({"status": status, "httpStatus": code}) == verdict
+
+
+def test_delete_keeps_jobs_that_could_not_be_verified(monkeypatch, capsys):
+    own = vj.OWN_URL_PREFIX
+    checks = {
+        f"{own}404/": ("expired", 404),
+        f"{own}403/": ("expired", 403),
+        f"{own}429/": ("expired", 429),
+        f"{own}503/": ("expired", 503),
+        f"{own}timeout/": ("error", 0),
+    }
+    deleted = []
+    monkeypatch.setattr(api, "query_solr", lambda cif: {"docs": [{"url": u} for u in checks]})
+    monkeypatch.setattr(api, "delete_job_by_url", deleted.append)
+    monkeypatch.setattr(vj, "validate_by_content", _fake_validate_by_content({
+        u: {"url": u, "status": s, "httpStatus": c, "title": None, "error": None if c else "timed out"}
+        for u, (s, c) in checks.items()
+    }))
+    assert vj.main(["12345678", "--delete"]) == 0
+    assert deleted == [f"{own}404/"]
+    out = capsys.readouterr().out
+    assert "Could not be verified, kept: 4" in out
+    assert "1 x HTTP 429" in out
+
+
 def test_load_urls_from_file_array_of_strings(tmp_path):
     f = tmp_path / "jobs.json"
     f.write_text(json.dumps(["https://x/1/", "https://x/2/"]))
